@@ -1,0 +1,128 @@
+---
+title: "Routing: register and match URL handlers"
+description: "How to register route handlers for GET, POST, PUT, and DELETE paths with decorators, and how the Router matches and resolves incoming requests."
+---
+
+Own WSGI uses a decorator-based routing system backed by a plain Python dictionary. Each decorator call registers a `(path, HTTP method)` key mapped to the handler function. When a request arrives, the `Router` normalises the path and looks up the matching handler in O(1) time.
+
+## Registering routes
+
+`WSGIApplication` exposes four decorators — one for each standard HTTP method. Each decorator takes the URL path as its only argument.
+
+<Tabs>
+  <Tab title="GET">
+    ```python
+    @app.get("/")
+    def index(request):
+        routes = [route.path for route in app.router.routes]
+        return PlainTextResponse(
+            status="200 OK", body="\n".join(routes) if routes else "No routes found."
+        )
+    ```
+  </Tab>
+  <Tab title="POST">
+    ```python
+    @app.post("/echo")
+    def echo(request):
+        return PlainTextResponse(body=request.body.decode("utf-8"))
+    ```
+  </Tab>
+  <Tab title="PUT">
+    ```python
+    @app.put("/items")
+    def update_item(request):
+        return PlainTextResponse(body="Updated")
+    ```
+  </Tab>
+  <Tab title="DELETE">
+    ```python
+    @app.delete("/items")
+    def delete_item(request):
+        return PlainTextResponse(body="Deleted")
+    ```
+  </Tab>
+</Tabs>
+
+All four decorators call `Router.register(path, http_method, func)` under the hood:
+
+```python
+def get(self, path: str):
+    def decorator(func):
+        self.register(path, "GET", func)
+        return func
+    return decorator
+```
+
+## The Routes dataclass
+
+Every registered route is stored as a `Routes` dataclass key in the router's dictionary.
+
+```python
+@dataclass(frozen=True, eq=True)
+class Routes:
+    path: str
+    http_method: str
+```
+
+`Routes` is frozen and implements `__hash__` and `__eq__` based on `(path, http_method)`, making it suitable as a dictionary key. Two `Routes` objects are equal when both their path and HTTP method match.
+
+## Route matching
+
+`Router.get_route_handler(path, http_method)` performs the lookup:
+
+```python
+def get_route_handler(self, path: str, http_method: str):
+    path = path.rstrip("/") if path != "/" else path
+    route = Routes(path, http_method)
+    return self.routes.get(route)
+```
+
+The path normalisation step strips a trailing `/` from any path other than the root `/`. This means `/items/` and `/items` resolve to the same handler without requiring duplicate registrations.
+
+<Note>
+  If `get_route_handler` returns `None`, `WSGIApplication.__call__` responds with a `404 NOT FOUND` immediately, before any middleware is applied.
+</Note>
+
+## Routes from main.py
+
+```python
+@app.get("/")
+def index(request):
+    routes = [route.path for route in app.router.routes]
+    return PlainTextResponse(
+        status="200 OK", body="\n".join(routes) if routes else "No routes found."
+    )
+
+@app.get("/html")
+def html(request):
+    routes = [f'<li><a href="{route.path}">{route.path}</a></li>' for route in app.router.routes]
+    routes_html = f'<ul>{"".join(routes)}</ul>'
+    return HTMLResponse(body=f"<h1>Hello, World!</h1>{routes_html}", status="200 OK")
+
+@app.get("/json")
+def json_view(request):
+    if request.query.get("name") is not None:
+        return JSONResponse(body={"message": f"Hello, {request.query.get('name')}!"})
+    return JSONResponse(body={"message": "Hello, World!"})
+
+@app.post("/echo")
+def echo(request):
+    return PlainTextResponse(body=request.body.decode("utf-8"))
+
+@app.get("/template")
+def template(request):
+    template_path = (
+        "index.html"
+        if request.query.get("name") is None
+        else request.query.get("name") + ".html"
+    )
+    context = {"message": "Hello, World! from context"}
+    render_template = app.template_engine(template_path).render(**context)
+    if not render_template:
+        return NotFoundResponse()
+    return HTMLResponse(body=render_template)
+```
+
+<Tip>
+  Registering the same `(path, method)` pair twice silently overwrites the first handler, because the router stores routes in a plain `dict`. Register each combination only once.
+</Tip>

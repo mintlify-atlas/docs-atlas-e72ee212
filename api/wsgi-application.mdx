@@ -1,0 +1,173 @@
+---
+title: "WSGIApplication — routing, middleware, and dispatch"
+description: "API reference for WSGIApplication, the WSGI-compliant callable that handles routing, middleware, and response dispatch for Own WSGI apps"
+---
+
+`WSGIApplication` is the central class of Own WSGI. It wires together a `Router`, an optional template engine, and an optional middleware chain into a single WSGI-compliant callable that a `WSGIServer` (or any standards-compliant WSGI server) can invoke directly. Route handlers are registered through convenience decorators (`get`, `post`, `put`, `delete`), and every incoming request is dispatched, middleware-wrapped, and converted to a proper HTTP response automatically.
+
+## Constructor
+
+```python
+WSGIApplication(middleware: list[callable] = None, template_engine: object = None)
+```
+
+<ParamField body="middleware" type="list[callable]" default="None">
+  An ordered list of middleware callables. Each middleware receives the next handler as its argument and must return a callable with the same signature. Applied in list order — first item is the outermost wrapper.
+</ParamField>
+
+<ParamField body="template_engine" type="object" default="Template">
+  A template engine class (not an instance). Defaults to the built-in `Template` class. Must be callable as `template_engine(filename)` and expose a `render(**kwargs)` method.
+</ParamField>
+
+## Methods
+
+### `get(path)`
+
+Registers a handler function for `GET` requests on `path`. Returns a decorator.
+
+```python
+get(path: str) → callable
+```
+
+<ParamField body="path" type="str" required>
+  The URL path to match, e.g. `"/users"`. Trailing slashes are stripped during lookup unless the path is `"/"`.
+</ParamField>
+
+---
+
+### `post(path)`
+
+Registers a handler function for `POST` requests on `path`. Returns a decorator.
+
+```python
+post(path: str) → callable
+```
+
+<ParamField body="path" type="str" required>
+  The URL path to match, e.g. `"/users"`.
+</ParamField>
+
+---
+
+### `put(path)`
+
+Registers a handler function for `PUT` requests on `path`. Returns a decorator.
+
+```python
+put(path: str) → callable
+```
+
+<ParamField body="path" type="str" required>
+  The URL path to match, e.g. `"/users"`.
+</ParamField>
+
+---
+
+### `delete(path)`
+
+Registers a handler function for `DELETE` requests on `path`. Returns a decorator.
+
+```python
+delete(path: str) → callable
+```
+
+<ParamField body="path" type="str" required>
+  The URL path to match, e.g. `"/users"`.
+</ParamField>
+
+---
+
+### `apply_middleware(func)`
+
+Wraps `func` with every middleware in `self.middleware`, outermost first. Called internally by `__call__` before dispatching a request to the route handler.
+
+```python
+apply_middleware(func) → callable
+```
+
+<ParamField body="func" type="callable" required>
+  The route handler to wrap.
+</ParamField>
+
+Returns the wrapped callable, or the original function unchanged if no middleware is configured.
+
+---
+
+### `__call__(environ, start_response)`
+
+The WSGI entry point. Called by the server on every request. Looks up the route handler, applies middleware, constructs a `Request` from `environ`, calls the handler, normalizes the return value to a `BaseResponse` subclass, then calls `start_response` and returns the response body as a single-element list of bytes.
+
+```python
+__call__(environ: dict, start_response: callable) → list[bytes]
+```
+
+<ParamField body="environ" type="dict" required>
+  The WSGI environment dictionary provided by the server. Contains request metadata such as `PATH_INFO`, `REQUEST_METHOD`, `QUERY_STRING`, and `wsgi.input`.
+</ParamField>
+
+<ParamField body="start_response" type="callable" required>
+  The WSGI `start_response` callable provided by the server. Called with `(status, headers)` before the response body is returned.
+</ParamField>
+
+<Note>
+If no route matches the incoming path and method combination, `__call__` automatically returns a `NotFoundResponse` (HTTP 404). If the handler returns a plain `dict`, it is wrapped in a `JSONResponse`. Any other non-`BaseResponse` return value is wrapped in a `PlainTextResponse`.
+</Note>
+
+## Attribute: `template_engine`
+
+Holds a reference to the template engine **class** (not an instance). Defaults to the built-in `Template` class when no `template_engine` argument is passed to the constructor.
+
+```python
+app.template_engine  # → Template (class)
+```
+
+Instantiate it inline inside a route handler to render a template:
+
+```python
+rendered = app.template_engine("index.html").render(message="Hello")
+```
+
+## WSGI callable protocol
+
+Own WSGI follows the [PEP 3333](https://peps.python.org/pep-3333/) WSGI specification. `WSGIApplication.__call__` is invoked by the WSGI server with two positional arguments:
+
+1. **`environ`** — a dict populated by the server with CGI-style variables plus WSGI-specific keys such as `wsgi.input`.
+2. **`start_response`** — a callable the application must invoke with `(status_string, response_headers)` before yielding body data.
+
+`WSGIApplication` returns `[response.body]` — a list containing a single `bytes` object — which satisfies the iterable-of-bytestrings requirement of the spec.
+
+## Usage example
+
+```python
+from wsgi.server import WSGIServer
+from wsgi.application import WSGIApplication
+from wsgi.application.request import Request
+from wsgi.application.response import PlainTextResponse, JSONResponse, HTTPErrorResponse
+from wsgi.application.middleware import timing_middleware
+
+app = WSGIApplication(
+    middleware=[timing_middleware],
+)
+
+@app.get("/")
+def index(request: Request) -> PlainTextResponse:
+    routes = [route.path for route in app.router.routes]
+    return PlainTextResponse(
+        status="200 OK",
+        body="\n".join(routes) if routes else "No routes found.",
+    )
+
+@app.get("/json")
+def json_view(request: Request) -> JSONResponse:
+    if request.query.get("name") is not None:
+        return JSONResponse(body={"message": f"Hello, {request.query.get('name')}!"})
+    if request.query.get("error") is not None:
+        return HTTPErrorResponse(
+            status="500 INTERNAL SERVER ERROR", body="Internal Server Error"
+        )
+    return JSONResponse(body={"message": "Hello, World!"})
+
+if __name__ == "__main__":
+    server = WSGIServer("0.0.0.0", 8081, app)
+    server.server_forever()
+```

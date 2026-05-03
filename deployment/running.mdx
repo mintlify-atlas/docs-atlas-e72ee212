@@ -1,0 +1,113 @@
+---
+title: "Running Own WSGI locally and in production"
+description: "How to run the Own WSGI server directly with Python for local development, understand host/port binding options, and handle graceful shutdown."
+---
+
+You can run the Own WSGI server in two ways: directly with Python for quick local development, or inside a Docker container for a more isolated and portable environment. Running it directly with Python is the fastest way to get started — there is no container to build, and changes to your code take effect immediately on the next restart.
+
+## Running the server
+
+With the project cloned and dependencies installed, start the server by running `main.py`:
+
+```bash
+python main.py
+```
+
+The server starts and prints a message indicating it is listening. It continues running until you stop it manually.
+
+### What the server prints on startup
+
+When `server_forever()` is called, the server binds to the configured host and port and begins accepting connections. You will see output similar to:
+
+```
+[dd/mm/yyyy HH:MM:SS] Welcome the Simple WSGI Server!
+[dd/mm/yyyy HH:MM:SS] Listening on 0.0.0.0:8081...
+
+[dd/mm/yyyy HH:MM:SS] Press Ctrl+C to quit.
+
+[dd/mm/yyyy HH:MM:SS] Available endpoints:
+[dd/mm/yyyy HH:MM:SS] [GET] /
+[dd/mm/yyyy HH:MM:SS] [GET] /html
+[dd/mm/yyyy HH:MM:SS] [GET] /json
+[dd/mm/yyyy HH:MM:SS] [POST] /echo
+[dd/mm/yyyy HH:MM:SS] [GET] /template
+```
+
+Once the endpoints are listed, the server is ready to accept HTTP requests.
+
+## Server configuration in main.py
+
+The server is created and started at the bottom of `main.py`:
+
+```python main.py
+if __name__ == "__main__":
+    # Create a server
+    server = WSGIServer("0.0.0.0", 8081, app)
+    # Run the server
+    server.server_forever()
+```
+
+### `WSGIServer` arguments
+
+| Argument | Value | Description |
+|---|---|---|
+| `host` | `"0.0.0.0"` | The network interface to bind to. |
+| `port` | `8081` | The TCP port to listen on. |
+| `app` | `app` | The `WSGIApplication` instance to handle requests. |
+
+### Host binding: `"0.0.0.0"` vs `"localhost"`
+
+The host argument controls which network interfaces the server accepts connections from:
+
+- **`"0.0.0.0"`** — binds to all available network interfaces. The server accepts connections from any address, including from other machines on the network and from the host when running inside Docker.
+- **`"localhost"` / `"127.0.0.1"`** — binds only to the loopback interface. The server only accepts connections from the same machine. Connections from Docker's host networking or other machines are rejected.
+
+<Tip>
+Use `"localhost"` when developing locally and you want to ensure the server is not accessible from outside your machine. Use `"0.0.0.0"` when running inside Docker, so traffic forwarded from the host via `-p 8081:8081` can reach the server.
+</Tip>
+
+## The `server_forever()` loop
+
+Calling `server_forever()` starts a blocking loop that continuously listens for incoming TCP connections, parses HTTP requests, dispatches them to the WSGI application, and writes responses back to the client. The loop runs until the process receives an interrupt signal.
+
+### Stopping the server
+
+Press **Ctrl+C** in the terminal where the server is running to stop it. This sends a `SIGINT` signal to the Python process, which raises a `KeyboardInterrupt` exception and exits the loop.
+
+```
+^C
+[dd/mm/yyyy HH:MM:SS] Server is shutting down.
+[dd/mm/yyyy HH:MM:SS] Server has been shutdown.
+```
+
+## Available routes
+
+The default `main.py` registers these routes:
+
+<CardGroup cols={2}>
+  <Card title="GET /" icon="house">
+    Returns a plain-text list of all registered routes.
+  </Card>
+  <Card title="GET /html" icon="code">
+    Returns an HTML page with a list of routes as links.
+  </Card>
+  <Card title="GET /json" icon="braces">
+    Returns a JSON response. Accepts a `?name=` query parameter.
+  </Card>
+  <Card title="POST /echo" icon="arrow-left-right">
+    Echoes the request body back as plain text.
+  </Card>
+</CardGroup>
+
+Test any route after starting the server:
+
+```bash
+curl http://localhost:8081/
+curl http://localhost:8081/json?name=Alice
+curl http://localhost:8081/html
+curl -X POST http://localhost:8081/echo -d "hello"
+```
+
+<Warning>
+Own WSGI is built for educational purposes and is **not suitable for production use**. It lacks security hardening, performance optimizations, and the reliability features expected of a production web server. For production workloads, use a battle-tested server such as Gunicorn or Uvicorn behind a reverse proxy.
+</Warning>

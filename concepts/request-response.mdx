@@ -1,0 +1,154 @@
+---
+title: "Request and response objects in Own WSGI"
+description: "How to read query params, headers, and body from Request, and how to return PlainText, HTML, JSON, and error responses from handlers."
+---
+
+Every route handler in Own WSGI receives a `Request` object and must return a `BaseResponse` subclass (or a `dict` / plain string, which the application normalises automatically). The request and response objects are thin dataclasses built directly from the WSGI `environ` dict — no magic, no lazy loading.
+
+## Request
+
+### Fields
+
+`Request` is a dataclass with three fields populated by `from_environ()`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `query` | `Dict[str, str]` | Parsed query string parameters. Values are strings; a key with no `=` maps to `None`. |
+| `body` | `bytes` | Raw request body read from `wsgi.input`. |
+| `headers` | `Dict[str, str]` | HTTP headers with the `HTTP_` prefix stripped. For example, `HTTP_HOST` becomes `"HOST"`. |
+
+### from_environ()
+
+`Request.from_environ(environ)` is the only way to construct a `Request`. It is called automatically by `WSGIApplication.__call__` before the handler is invoked.
+
+```python
+@classmethod
+def from_environ(cls, environ):
+    query = {}
+    if environ["QUERY_STRING"]:
+        qs = environ["QUERY_STRING"]
+        query = (
+            dict(entry.split("=") for entry in qs.split("&"))
+            if qs.count("=") > 0
+            else {qs: None}
+        )
+    body = environ["wsgi.input"].read()
+    headers = {
+        k.replace("HTTP_", ""): v
+        for k, v in environ.items()
+        if k.startswith("HTTP_")
+    }
+    return cls(query, body, headers)
+```
+
+### Accessing query parameters
+
+```python
+@app.get("/json")
+def json_view(request):
+    name = request.query.get("name")
+    if name is not None:
+        return JSONResponse(body={"message": f"Hello, {name}!"})
+    return JSONResponse(body={"message": "Hello, World!"})
+```
+
+A request to `/json?name=Alice` produces `request.query == {"name": "Alice"}`.
+
+---
+
+## Response
+
+### BaseResponse
+
+All response classes inherit from `BaseResponse`. It automatically appends `Content-Type` and `Content-Length` headers when they are not already present.
+
+```python
+class BaseResponse:
+    def __init__(self, status, headers, body, content_type):
+        self.status = status
+        self.headers = headers if headers is not None else []
+        self.body = self.body_conversion(body) if body is not None else b""
+        self.content_type = content_type if content_type is not None else "text/plain"
+        self.add_content_type_and_content_length()
+```
+
+### Response types
+
+| Class | Content-Type | Body input | Typical use |
+|-------|-------------|------------|-------------|
+| `PlainTextResponse` | `text/plain` | `str` | Simple text replies |
+| `HTMLResponse` | `text/html` | `str` | HTML markup |
+| `JSONResponse` | `application/json` | `dict` | JSON API responses |
+| `NotFoundResponse` | `text/plain` | — | Fixed 404 response |
+| `HTTPErrorResponse` | `text/plain` | `str` | Custom error status codes |
+
+### Code examples
+
+<Tabs>
+  <Tab title="PlainText">
+    ```python
+    from wsgi.application.response import PlainTextResponse
+
+    @app.get("/")
+    def index(request):
+        return PlainTextResponse(status="200 OK", body="Hello, World!")
+    ```
+  </Tab>
+  <Tab title="HTML">
+    ```python
+    from wsgi.application.response import HTMLResponse
+
+    @app.get("/html")
+    def html(request):
+        routes = [f'<li><a href="{route.path}">{route.path}</a></li>'
+                  for route in app.router.routes]
+        routes_html = f'<ul>{"".join(routes)}</ul>'
+        return HTMLResponse(body=f"<h1>Hello, World!</h1>{routes_html}", status="200 OK")
+    ```
+  </Tab>
+  <Tab title="JSON">
+    ```python
+    from wsgi.application.response import JSONResponse
+
+    @app.get("/json")
+    def json_view(request):
+        return JSONResponse(body={"message": "Hello, World!"})
+    ```
+
+    Returning a `dict` directly also works — `WSGIApplication` wraps it in `JSONResponse` automatically.
+
+    ```python
+    @app.get("/json")
+    def json_view(request):
+        return {"message": "Hello, World!"}
+    ```
+  </Tab>
+  <Tab title="Errors">
+    ```python
+    from wsgi.application.response import NotFoundResponse, HTTPErrorResponse
+
+    @app.get("/json")
+    def json_view(request):
+        if request.query.get("error") is not None:
+            return HTTPErrorResponse(
+                status="500 INTERNAL SERVER ERROR",
+                body="Internal Server Error"
+            )
+        return JSONResponse(body={"message": "Hello, World!"})
+    ```
+  </Tab>
+</Tabs>
+
+### Reading the request body
+
+```python
+@app.post("/echo")
+def echo(request):
+    return PlainTextResponse(body=request.body.decode("utf-8"))
+```
+
+`request.body` is raw `bytes`. Decode it with the charset appropriate for the request's `Content-Type`.
+
+<Note>
+  If a handler returns a plain string instead of a `BaseResponse`, `WSGIApplication` automatically wraps it in `PlainTextResponse`. If it returns a `dict`, it is wrapped in `JSONResponse`.
+</Note>

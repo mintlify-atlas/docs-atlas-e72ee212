@@ -1,0 +1,112 @@
+---
+title: "Template rendering with the built-in Template engine"
+description: "How to use Own WSGI's Template class to load HTML files from the templates/ directory and render them with context variables using str.format()."
+---
+
+Own WSGI includes a lightweight `Template` class that loads HTML files from a `templates/` directory and renders them by substituting context variables using Python's built-in `str.format()`. No third-party templating library is required — variables in the HTML file are written as standard Python format-string placeholders.
+
+## The Template class
+
+```python
+class Template:
+    def __init__(self, template: str):
+        self.template = template
+        self.template_dir = self._get_template_dir()
+        self.template_body = None
+        self.template_path = os.path.join(self.template_dir, self.template)
+        self._load_template()
+```
+
+Constructing a `Template` immediately locates and reads the file. `_get_template_dir()` resolves the `templates/` folder relative to `sys.path[0]` (the project root). If the directory does not exist, it falls back to the string `"templates"`.
+
+## Loading a template
+
+Pass the filename (relative to `templates/`) to the constructor:
+
+```python
+tmpl = Template("index.html")
+```
+
+The file is read once at construction time and stored in `self.template_body`. If the file does not exist, `template_body` is `None` and `render()` returns an empty string.
+
+## Rendering with context
+
+`render(*args, **kwargs)` delegates directly to `str.format()`:
+
+```python
+def render(self, *args, **kwargs) -> str:
+    if self.template_body is None:
+        return ""
+    return self.template_body.format(*args, **kwargs)
+```
+
+Variables in the HTML file must use Python's format-string syntax: `{variable_name}`.
+
+**templates/index.html**
+
+```html
+<!DOCTYPE html>
+<html>
+  <body>
+    <h1>{message}</h1>
+  </body>
+</html>
+```
+
+**Rendering it with a context dict:**
+
+```python
+app.template_engine("index.html").render(message="Hello")
+```
+
+This produces:
+
+```html
+<!DOCTYPE html>
+<html>
+  <body>
+    <h1>Hello</h1>
+  </body>
+</html>
+```
+
+## Using templates in a route
+
+`WSGIApplication` exposes the template engine as `app.template_engine`, which defaults to the built-in `Template` class. Call it like a constructor and chain `.render(**context)`:
+
+```python
+@app.get("/template")
+def template(request):
+    template_path = (
+        "index.html"
+        if request.query.get("name") is None
+        else request.query.get("name") + ".html"
+    )
+    context = {"message": "Hello, World! from context"}
+    render_template = app.template_engine(template_path).render(**context)
+    if not render_template:
+        return NotFoundResponse()
+    return HTMLResponse(body=render_template)
+```
+
+A request to `/template` loads `templates/index.html` and injects `message`. A request to `/template?name=about` loads `templates/about.html` instead. If the file is missing, `render()` returns an empty string and the handler returns a `404 NOT FOUND`.
+
+<Note>
+  Template variables use Python's `str.format()` syntax — `{variable_name}`. Curly braces that are not meant to be placeholders must be escaped as `{{` and `}}`.
+</Note>
+
+<Warning>
+  `str.format()` raises a `KeyError` if your template references a variable that is not passed to `render()`. Ensure the context dict contains every placeholder used in the template.
+</Warning>
+
+## Template directory structure
+
+```
+project/
+├── main.py
+└── templates/
+    ├── index.html
+    └── about.html
+```
+
+The `templates/` directory must sit at the project root (the directory from which you run `python main.py`). The `Template` class resolves the path automatically using `sys.path[0]`.

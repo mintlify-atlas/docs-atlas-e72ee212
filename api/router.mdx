@@ -1,0 +1,174 @@
+---
+title: "Router — URL and HTTP method route registry"
+description: "API reference for the Router class that stores route-to-handler mappings and resolves incoming request paths to the correct handler function"
+---
+
+`Router` maintains an internal dictionary that maps `(path, http_method)` pairs to handler callables. `WSGIApplication` delegates all route registration and resolution to a `Router` instance. You typically interact with the router indirectly through `WSGIApplication`'s decorator methods, but you can also use `Router` standalone or inspect `app.router.routes` to enumerate registered routes.
+
+## `Routes` dataclass
+
+`Routes` is a frozen, hashable dataclass used as the dictionary key inside `Router.routes`. You will encounter it when iterating over `app.router.routes`.
+
+```python
+@dataclass(frozen=True, eq=True)
+class Routes:
+    path: str
+    http_method: str
+```
+
+<ParamField body="path" type="str" required>
+  The normalized URL path. Trailing slashes are stripped (except for `"/"`).
+</ParamField>
+
+<ParamField body="http_method" type="str" required>
+  The uppercase HTTP method string, e.g. `"GET"`, `"POST"`, `"PUT"`, `"DELETE"`.
+</ParamField>
+
+## `Router` class
+
+```python
+class Router:
+    def __init__(self): ...
+```
+
+On construction, `Router` creates an empty `dict` at `self.routes` that maps `Routes` instances to handler callables.
+
+## Methods
+
+### `register(path, http_method, func)`
+
+Low-level method that inserts a route directly into the registry. Prefer the decorator helpers (`get`, `post`, etc.) for typical usage.
+
+```python
+register(path: str, http_method: str, func: Callable)
+```
+
+<ParamField body="path" type="str" required>
+  The URL path string to register, e.g. `"/api/users"`.
+</ParamField>
+
+<ParamField body="http_method" type="str" required>
+  The HTTP method string, e.g. `"GET"`.
+</ParamField>
+
+<ParamField body="func" type="Callable" required>
+  The handler callable to associate with this route. Must accept a `request` keyword argument of type `Request`.
+</ParamField>
+
+---
+
+### `get(path)`
+
+Registers the decorated function as the `GET` handler for `path`.
+
+```python
+get(path: str) → decorator
+```
+
+<ParamField body="path" type="str" required>
+  The URL path to match for `GET` requests.
+</ParamField>
+
+---
+
+### `post(path)`
+
+Registers the decorated function as the `POST` handler for `path`.
+
+```python
+post(path: str) → decorator
+```
+
+<ParamField body="path" type="str" required>
+  The URL path to match for `POST` requests.
+</ParamField>
+
+---
+
+### `put(path)`
+
+Registers the decorated function as the `PUT` handler for `path`.
+
+```python
+put(path: str) → decorator
+```
+
+<ParamField body="path" type="str" required>
+  The URL path to match for `PUT` requests.
+</ParamField>
+
+---
+
+### `delete(path)`
+
+Registers the decorated function as the `DELETE` handler for `path`.
+
+```python
+delete(path: str) → decorator
+```
+
+<ParamField body="path" type="str" required>
+  The URL path to match for `DELETE` requests.
+</ParamField>
+
+---
+
+### `get_route_handler(path, http_method)`
+
+Looks up and returns the handler callable for the given path and HTTP method. Returns `None` if no matching route is registered.
+
+```python
+get_route_handler(path: str, http_method: str) → Callable | None
+```
+
+<ParamField body="path" type="str" required>
+  The incoming request path from `environ["PATH_INFO"]`.
+</ParamField>
+
+<ParamField body="http_method" type="str" required>
+  The incoming HTTP method from `environ["REQUEST_METHOD"]`.
+</ParamField>
+
+<Note>
+Before the dictionary lookup, `get_route_handler` strips any trailing slash from `path` — unless the path is exactly `"/"`. This means `"/users/"` and `"/users"` resolve to the same handler, but `"/"` is looked up as-is.
+</Note>
+
+## Path normalization
+
+The trailing-slash stripping rule applies **only during lookup** (`get_route_handler`). Routes are stored exactly as provided to `register`. As a result, you should register routes without a trailing slash (unless the route is the root `"/"`), so that lookups always match.
+
+```python
+# Correct — matches both /users and /users/
+router.register("/users", "GET", handler)
+
+# Avoid — stored as "/users/" but incoming "/users/" is normalized to "/users"
+router.register("/users/", "GET", handler)
+```
+
+## Code example
+
+```python
+from wsgi.application.router import Router
+from wsgi.application.request import Request
+from wsgi.application.response import JSONResponse
+
+router = Router()
+
+@router.get("/users")
+def list_users(request: Request) -> JSONResponse:
+    return JSONResponse(body={"users": []})
+
+@router.post("/users")
+def create_user(request: Request) -> JSONResponse:
+    data = request.body.decode("utf-8")
+    return JSONResponse(status="201 Created", body={"received": data})
+
+# Enumerate all registered routes
+for route in router.routes:
+    print(route.http_method, route.path)
+
+# Resolve a handler at runtime
+handler = router.get_route_handler("/users", "GET")
+if handler is not None:
+    response = handler(request=request)
+```

@@ -1,133 +1,70 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
-icon: 'star'
+title: "Own WSGI: Build a Python web server from scratch"
+description: "Own WSGI is an educational Python framework that implements a WSGI server, router, middleware, and response system using only the standard library."
 ---
 
-## Setting up
+Own WSGI is a hands-on tutorial project that walks you through building a complete WSGI server and application framework from scratch in Python. By implementing the core components yourself — from raw socket handling to HTTP parsing, routing, and middleware — you gain a deep understanding of how Python web frameworks like Flask and Django work under the hood.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="What is WSGI?" icon="book-open" href="/what-is-wsgi">
+    Understand the Web Server Gateway Interface specification and how it powers Python web development.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Installation" icon="download" href="/getting-started/installation">
+    Set up Own WSGI in your local environment in minutes.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Quickstart" icon="rocket" href="/getting-started/quickstart">
+    Build and run your first WSGI application with routing and multiple response types.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="API Reference" icon="code" href="/api/wsgi-server">
+    Explore the full API for WSGIServer, WSGIApplication, routing, and responses.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## How it works
 
-Everything you need to create world-class documentation.
+Own WSGI consists of two layers that mirror the WSGI specification:
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+- **Server layer** — A TCP socket server that accepts HTTP connections, parses raw HTTP requests, and invokes the WSGI callable.
+- **Application layer** — A WSGI-compliant application with decorator-based routing, pluggable middleware, typed response classes, and a lightweight template engine.
 
-## Make your content agent ready
+<Steps>
+  <Step title="Create a WSGI application">
+    Instantiate `WSGIApplication` and register route handlers using decorators like `@app.get("/")`.
+  </Step>
+  <Step title="Define route handlers">
+    Write handler functions that accept a `Request` object and return a response (`PlainTextResponse`, `HTMLResponse`, or `JSONResponse`).
+  </Step>
+  <Step title="Start the server">
+    Create a `WSGIServer` with your app and call `server.server_forever()` to start listening for connections.
+  </Step>
+  <Step title="Test your application">
+    Open a browser or use `curl` to send requests to `http://localhost:8081` and see your handlers respond.
+  </Step>
+</Steps>
 
-Make your docs work for humans and AI agents alike.
+## Key features
 
-<Columns cols={2}>
-  <Card
-    title="Prompt component"
-    icon="robot"
-    href="/agent-ready/prompt"
-  >
-    Embed shareable AI prompts readers can copy or open in Cursor.
+<CardGroup cols={2}>
+  <Card title="Pure Python, no dependencies" icon="python">
+    Built entirely on the Python standard library — no pip installs required beyond setup.
   </Card>
-  <Card
-    title="Visibility"
-    icon="eye"
-    href="/agent-ready/visibility"
-  >
-    Show different content to humans and agents reading your docs.
+  <Card title="Decorator-based routing" icon="route">
+    Register GET, POST, PUT, and DELETE handlers with simple `@app.get("/path")` decorators.
   </Card>
-  <Card
-    title="Contextual menu"
-    icon="bolt"
-    href="/agent-ready/contextual"
-  >
-    Give readers one-click access to Claude, ChatGPT, Cursor, and more.
+  <Card title="Pluggable middleware" icon="layer-group">
+    Wrap route handlers with composable middleware functions using the standard function-wrapping pattern.
   </Card>
-  <Card
-    title="AI coding tools"
-    icon="wand-magic-sparkles"
-    href="/ai-tools/claude-code"
-  >
-    Set up Claude Code, Cursor, or Windsurf with Mintlify's skill.
+  <Card title="Typed response classes" icon="file-code">
+    Return `PlainTextResponse`, `HTMLResponse`, `JSONResponse`, `NotFoundResponse`, or `HTTPErrorResponse` from handlers.
   </Card>
-</Columns>
+  <Card title="Multi-threaded server" icon="microchip">
+    Each incoming connection is handled in its own thread for concurrent request processing.
+  </Card>
+  <Card title="Docker support" icon="docker">
+    Includes a production-ready Dockerfile for containerized deployment.
+  </Card>
+</CardGroup>
 
-## Need inspiration?
-
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<Note>
+  Own WSGI is intended for educational purposes. It is not recommended for production use. For production Python web services, use a battle-tested WSGI server such as Gunicorn or uWSGI.
+</Note>

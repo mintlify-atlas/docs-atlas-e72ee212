@@ -1,0 +1,135 @@
+---
+title: "Deploy Own WSGI with Docker"
+description: "How to build and run the Own WSGI server in a Docker container, covering the Dockerfile, building the image, and running the container."
+---
+
+Docker packages the Own WSGI server and all its dependencies into an isolated, reproducible container. This lets you run the same server image on any machine without worrying about Python versions, installed packages, or system configuration — making it straightforward to ship and deploy consistently across environments.
+
+## The Dockerfile
+
+The project includes a ready-to-use Dockerfile based on a slim Python 3.11 image:
+
+```dockerfile Dockerfile
+# Use an official Python runtime as a parent image
+FROM python:3.11.2-slim-bullseye
+
+# Set the working directory in the container
+WORKDIR /app
+
+# Copy the current directory contents into the container at /app
+COPY . /app
+
+# Install any needed dependencies specified in requirements.txt
+RUN pip install --no-cache-dir .
+
+# Make port 8081 available to the world outside this container
+EXPOSE 8081
+
+# Run app.py when the container launches
+CMD ["python3", "./main.py"]
+```
+
+### Key Dockerfile directives
+
+- **`WORKDIR /app`** — sets `/app` as the working directory inside the container. All subsequent `COPY`, `RUN`, and `CMD` instructions operate relative to this path.
+- **`EXPOSE 8081`** — documents that the container listens on port 8081. This does not publish the port to the host; you still need `-p` when running the container.
+- **`CMD ["python3", "./main.py"]`** — the default command that starts the WSGI server when the container launches. It runs `main.py`, which binds to `0.0.0.0:8081` inside the container.
+
+<Note>
+Port 8081 is the port the server listens on **inside** the container. You map it to a host port using `-p <host-port>:8081` when running the container.
+</Note>
+
+## Build and run
+
+<Steps>
+  <Step title="Build the Docker image">
+    From the project root directory, build the image and tag it:
+
+    ```bash
+    docker build -t my-wsgi-server .
+    ```
+
+    Docker reads the `Dockerfile`, installs the package, and produces an image named `my-wsgi-server`.
+  </Step>
+
+  <Step title="Run the container">
+    Start the container and map port 8081 on the container to port 8081 on your host:
+
+    ```bash
+    docker run -p 8081:8081 my-wsgi-server
+    ```
+
+    The server starts inside the container and is reachable on your host at port 8081.
+  </Step>
+
+  <Step title="Test the server">
+    Open your browser and navigate to:
+
+    ```
+    http://localhost:8081
+    ```
+
+    You can also test the other routes: `http://localhost:8081/html` or `http://localhost:8081/json`.
+  </Step>
+</Steps>
+
+## Using the build and run scripts
+
+The project ships two helper shell scripts that automate these steps.
+
+**`build_run.sh`** — builds the image and exits with an error if the build fails:
+
+```bash build_run.sh
+#!/bin/bash
+
+# Build the Docker image
+echo "Building the Docker image..."
+docker build -t own_wsgi_image .
+
+# exit if the build failed
+if [ $? -ne 0 ]; then
+    echo "Docker image build failed!"
+    exit 1
+fi
+
+echo "Docker image built successfully!"
+```
+
+**`docker_run.sh`** — removes any existing container with the same name and starts a fresh one in detached mode:
+
+```bash docker_run.sh
+#!/bin/bash
+
+# Check if a container with the same name already exists and remove it
+if [ "$(docker ps -aq -f name=own_wsgi)" ]; then
+    docker rm -f own_wsgi
+fi
+
+# Run the Docker container
+docker run -p 8081:8081 -rm -d --name own_wsgi own_wsgi_image
+```
+
+<Tip>
+Run `build_run.sh` followed by `docker_run.sh` to get a fully automated build-and-start workflow. Both scripts must be executable (`chmod +x build_run.sh docker_run.sh`).
+</Tip>
+
+## What gets copied into the image
+
+The `.dockerignore` file excludes the following from the build context, keeping the image lean:
+
+```
+.vscode
+own_wsgi
+venv
+routes.py
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+```
+
+Local virtual environments (`venv`), editor configuration (`.vscode`), and compiled Python files are excluded. Dependencies are installed fresh inside the container via `pip install --no-cache-dir .`.
+
+<Warning>
+Own WSGI is a learning project and is **not intended for production use**. Do not expose its container to the public internet or use it to serve real applications.
+</Warning>

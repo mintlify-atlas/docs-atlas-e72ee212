@@ -1,0 +1,56 @@
+---
+title: "Own WSGI: Learn WSGI by building it from scratch in Python"
+description: "Own WSGI is an educational Python project for learning how the web works by building a WSGI server with sockets, HTTP parsing, and the PEP 3333 spec."
+---
+
+Own WSGI is a hands-on learning project that teaches you how Python web servers work by having you build one. Rather than hiding the mechanics behind a framework, Own WSGI exposes every layer — from raw TCP sockets and HTTP parsing to the WSGI callable protocol — so you understand exactly what happens when a browser sends a request to a Python application.
+
+## What the project consists of
+
+Own WSGI is organized into two layers that mirror the structure defined by the WSGI specification:
+
+- **Server layer** (`wsgi/server`) — A TCP socket server built with Python's `socket` module. It accepts incoming connections, parses raw HTTP request bytes, builds the WSGI `environ` dictionary, and dispatches each request to the application callable. Each connection runs in its own thread via the `threading` module.
+- **Application layer** (`wsgi/application`) — A WSGI-compliant application with decorator-based routing, pluggable middleware, typed response classes (`PlainTextResponse`, `HTMLResponse`, `JSONResponse`), and a lightweight template engine.
+
+Together these two layers give you a complete, working WSGI implementation you can read, modify, and experiment with.
+
+## Key features
+
+<CardGroup cols={2}>
+  <Card title="Pure Python, no dependencies" icon="python">
+    Built entirely on the Python standard library. No third-party packages are required to run the server or the application layer.
+  </Card>
+  <Card title="Decorator-based routing" icon="route">
+    Register GET, POST, PUT, and DELETE handlers using `@app.get("/path")` and similar decorators — the same pattern used by Flask and FastAPI.
+  </Card>
+  <Card title="Raw socket and HTTP parsing" icon="network-wired">
+    The server uses `socket.socket` directly, giving you first-hand experience with TCP connections, byte buffers, and HTTP request parsing.
+  </Card>
+  <Card title="WSGI environ construction" icon="table">
+    See exactly how `REQUEST_METHOD`, `PATH_INFO`, `QUERY_STRING`, `wsgi.input`, and the rest of the PEP 3333 environ dict are populated from a raw request.
+  </Card>
+  <Card title="Pluggable middleware" icon="layer-group">
+    Wrap route handlers with composable middleware functions. The included `timing_middleware` shows the standard wrapping pattern.
+  </Card>
+  <Card title="Multi-threaded connections" icon="microchip">
+    Each accepted connection is handled in a dedicated `threading.Thread`, so you can observe concurrent request processing in action.
+  </Card>
+</CardGroup>
+
+<Note>
+  Own WSGI is intended for educational purposes only. Do not use it to serve production traffic. For production Python web services, use a battle-tested WSGI server such as Gunicorn or uWSGI.
+</Note>
+
+## Where to go next
+
+<CardGroup cols={3}>
+  <Card title="What is WSGI?" icon="book-open" href="/what-is-wsgi">
+    Understand the PEP 3333 specification that Own WSGI is built on.
+  </Card>
+  <Card title="Installation" icon="download" href="/getting-started/installation">
+    Clone the repository and set up your environment.
+  </Card>
+  <Card title="Quickstart" icon="rocket" href="/getting-started/quickstart">
+    Run the example application and send your first requests.
+  </Card>
+</CardGroup>

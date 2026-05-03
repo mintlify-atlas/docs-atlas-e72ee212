@@ -1,0 +1,106 @@
+---
+title: "Template — HTML file renderer with variable substitution"
+description: "API reference for the Template class that loads HTML files from the templates/ directory and renders them using Python str.format() syntax"
+---
+
+`Template` is a minimal file-based renderer that loads an HTML file from the `templates/` directory at the root of your application and renders it by calling Python's built-in `str.format()` method. It is the default `template_engine` for `WSGIApplication` and can be swapped out with any compatible class via the `template_engine` constructor parameter.
+
+## Constructor
+
+```python
+Template(template: str)
+```
+
+<ParamField body="template" type="str" required>
+  The filename of the template relative to the `templates/` directory, e.g. `"index.html"`. The full path is resolved as `<app_dir>/templates/<template>`.
+</ParamField>
+
+On construction, `Template` immediately attempts to locate and read the file. If the file does not exist or is not a regular file, `template_body` is set to `None` and `render()` will return an empty string without raising an exception.
+
+<Note>
+The `templates/` directory is resolved from `sys.path[0]` (your application's root directory). If that path does not exist on disk, `Template` falls back to a relative `"templates"` path.
+</Note>
+
+## Methods
+
+### `render(*args, **kwargs)`
+
+Renders the loaded template by calling `template_body.format(*args, **kwargs)` and returns the resulting string. Keyword arguments become named placeholders in the template; positional arguments map to positional `{}` placeholders.
+
+```python
+render(*args, **kwargs) → str
+```
+
+<ParamField body="**kwargs" type="Any">
+  Named variables to substitute into the template. In the HTML file, reference them with `{variable_name}` syntax — standard Python format-string notation.
+</ParamField>
+
+<ParamField body="*args" type="Any">
+  Positional values for positional `{}` placeholders. Named keyword arguments are preferred for readability.
+</ParamField>
+
+Returns the rendered HTML string, or an empty string (`""`) if the template file was not found.
+
+<Warning>
+Because `render` delegates to `str.format()`, any literal curly braces in the template that are **not** meant as placeholders must be escaped by doubling them: `{{` and `}}`. Forgetting to escape braces in CSS or JavaScript blocks will raise a `KeyError` or `IndexError` at render time.
+</Warning>
+
+## Template variable syntax
+
+Template files use standard Python format-string placeholders:
+
+```html
+<!-- templates/index.html -->
+<!DOCTYPE html>
+<html>
+  <body>
+    <h1>{message}</h1>
+  </body>
+</html>
+```
+
+Render it with:
+
+```python
+app.template_engine("index.html").render(message="Hello, World!")
+```
+
+## Usage example
+
+The following pattern is taken directly from the `/template` route in `main.py`:
+
+```python
+@app.get("/template")
+def template_view(request: Request) -> HTMLResponse:
+    template_path = (
+        "index.html"
+        if request.query.get("name") is None
+        else request.query.get("name") + ".html"
+    )
+    context = {"message": "Hello, World! from context"}
+    render_result = app.template_engine(template_path).render(**context)
+    if not render_result:
+        return NotFoundResponse()
+    return HTMLResponse(body=render_result)
+```
+
+<Tip>
+`render()` returns an empty string when the template file is not found, which is falsy in Python. Checking `if not render_result` is a simple way to return a `NotFoundResponse` for missing templates without catching exceptions.
+</Tip>
+
+## Using a custom template engine
+
+Pass any class (not an instance) that accepts a filename string in its constructor and exposes a `render(**kwargs)` method:
+
+```python
+class JinjaEngine:
+    def __init__(self, template: str):
+        from jinja2 import Environment, FileSystemLoader
+        env = Environment(loader=FileSystemLoader("templates"))
+        self._tmpl = env.get_template(template)
+
+    def render(self, *args, **kwargs) -> str:
+        return self._tmpl.render(**kwargs)
+
+app = WSGIApplication(template_engine=JinjaEngine)
+```

@@ -1,0 +1,93 @@
+---
+title: "Request — WSGI request data container"
+description: "API reference for the Request dataclass containing query params, body bytes, and HTTP headers extracted from the WSGI environ dictionary."
+---
+
+`Request` is a lightweight dataclass that extracts and exposes the parts of a WSGI `environ` dict that route handlers typically need: the parsed query string, the raw request body, and the HTTP headers. Every route handler in Own WSGI receives a `Request` instance as its `request` keyword argument, constructed automatically by `WSGIApplication.__call__` via `Request.from_environ`.
+
+## Fields
+
+<ParamField body="query" type="Dict[str, str]" required>
+  A dictionary of query string parameters parsed from `environ["QUERY_STRING"]`. For example, the URL `/search?q=wsgi&page=2` yields `{"q": "wsgi", "page": "2"}`. If the query string contains a key with no `=` sign, the key is stored with a value of `None`.
+</ParamField>
+
+<ParamField body="body" type="bytes" required>
+  The raw request body read in full from `environ["wsgi.input"]`. For requests with no body (e.g. `GET`), this is an empty `bytes` object (`b""`).
+</ParamField>
+
+<ParamField body="headers" type="Dict[str, str]" required>
+  HTTP headers derived from the `environ` dictionary. Only keys that begin with `HTTP_` are included, and the `HTTP_` prefix is stripped from each key before storing. For example, `environ["HTTP_ACCEPT"]` becomes `headers["ACCEPT"]`.
+</ParamField>
+
+## Class method
+
+### `Request.from_environ(environ)`
+
+Parses a WSGI `environ` dictionary and returns a populated `Request` instance. This is the only intended way to construct a `Request`.
+
+```python
+@classmethod
+from_environ(environ: Dict) → Request
+```
+
+<ParamField body="environ" type="Dict" required>
+  The WSGI environment dictionary as provided by the server. Must contain at minimum `QUERY_STRING`, `wsgi.input`, and any `HTTP_*` header keys.
+</ParamField>
+
+<Note>
+`from_environ` reads `wsgi.input` to exhaustion with a single `.read()` call. The stream is not seekable, so the body can only be read once. Own WSGI reads it during request construction, so `request.body` always contains the complete body by the time your handler is called.
+</Note>
+
+## Accessing query parameters
+
+Use `request.query.get(key)` to safely retrieve a query parameter without raising a `KeyError` when the key is absent.
+
+```python
+@app.get("/json")
+def json_view(request: Request) -> JSONResponse:
+    name = request.query.get("name")
+    if name is not None:
+        return JSONResponse(body={"message": f"Hello, {name}!"})
+    return JSONResponse(body={"message": "Hello, World!"})
+```
+
+`request.query.get("error")` returns `None` when the `?error` parameter is not in the URL.
+
+## Reading the request body
+
+The body is stored as raw `bytes`. Decode it explicitly with the expected charset — typically `"utf-8"`.
+
+```python
+@app.post("/echo")
+def echo(request: Request) -> PlainTextResponse:
+    text = request.body.decode("utf-8")
+    return PlainTextResponse(body=text)
+```
+
+<Tip>
+For JSON request bodies, decode first and then parse: `json.loads(request.body.decode("utf-8"))`.
+</Tip>
+
+## Code examples from main.py
+
+The `/json` route reads an optional `name` query parameter and returns a customized JSON response:
+
+```python
+@app.get("/json")
+def json_view(request: Request) -> JSONResponse:
+    if request.query.get("name") is not None:
+        return JSONResponse(body={"message": f"Hello, {request.query.get('name')}!"})
+    if request.query.get("error") is not None:
+        return HTTPErrorResponse(
+            status="500 INTERNAL SERVER ERROR", body="Internal Server Error"
+        )
+    return JSONResponse(body={"message": "Hello, World!"})
+```
+
+The `/echo` route reads the raw POST body and echoes it back as plain text:
+
+```python
+@app.post("/echo")
+def echo(request: Request) -> PlainTextResponse:
+    return PlainTextResponse(body=request.body.decode("utf-8"))
+```

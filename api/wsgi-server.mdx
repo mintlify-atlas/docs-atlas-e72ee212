@@ -1,0 +1,78 @@
+---
+title: "WSGIServer — TCP socket server for WSGI applications"
+description: "API reference for WSGIServer, covering constructor parameters, the server_forever() method, socket setup, and per-connection threading."
+---
+
+`WSGIServer` is a TCP socket server that accepts incoming HTTP connections and dispatches each one to a WSGI-compatible application. It binds to the given host and port, spawns a new thread per connection via `Session`, and runs indefinitely until interrupted.
+
+## Class signature
+
+```python
+WSGIServer(host: str = "localhost", port: int = 8080, app: callable = None)
+```
+
+## Constructor parameters
+
+<ParamField path="host" type="str" default="localhost">
+  The hostname or IP address the server binds to. Use `"0.0.0.0"` to listen on all network interfaces.
+</ParamField>
+
+<ParamField path="port" type="int" default="8080">
+  The TCP port the server listens on.
+</ParamField>
+
+<ParamField path="app" type="callable" required>
+  A WSGI-callable application. Receives `(environ, start_response)` and returns an iterable of byte strings. Any PEP 3333-compliant application or framework is accepted here.
+</ParamField>
+
+<Warning>
+  If `app` is `None`, `WSGIServer` logs an error and calls `sys.exit(1)` immediately. Always pass a real WSGI callable.
+</Warning>
+
+## Methods
+
+### `server_forever()`
+
+Starts the blocking server loop. Binds the socket, begins listening, and accepts connections in a `while True` loop. Each accepted connection is wrapped in a `Session` and handled in its own thread.
+
+The method returns only after a `KeyboardInterrupt` (Ctrl+C) or an unhandled exception, at which point the socket is closed and the process exits.
+
+**Parameters:** none
+
+**Returns:** none — blocks until the server shuts down.
+
+<Note>
+  `SO_REUSEADDR` is set on the socket, so the same host/port combination can be reused immediately after a restart without a `Address already in use` error.
+</Note>
+
+## Usage example
+
+The following is the complete example from `main.py`, showing how to create a `WSGIApplication`, register routes, and start the server.
+
+```python
+from wsgi.server import WSGIServer
+from wsgi.application import WSGIApplication
+from wsgi.application.request import Request
+from wsgi.application.response import PlainTextResponse, HTMLResponse, JSONResponse
+
+app = WSGIApplication()
+
+@app.get("/")
+def index(request: Request) -> PlainTextResponse:
+    routes = [route.path for route in app.router.routes]
+    return PlainTextResponse(
+        status="200 OK", body="\n".join(routes) if routes else "No routes found."
+    )
+
+@app.get("/json")
+def json_view(request: Request) -> JSONResponse:
+    return JSONResponse(body={"message": "Hello, World!"})
+
+if __name__ == "__main__":
+    server = WSGIServer("0.0.0.0", 8081, app)
+    server.server_forever()
+```
+
+<Tip>
+  `WSGIServer` works with any WSGI callable, not just `WSGIApplication`. You can pass a plain function, a Flask app, or any object implementing the PEP 3333 interface.
+</Tip>

@@ -1,0 +1,138 @@
+---
+title: "Middleware API — wrapping handlers in Own WSGI"
+description: "API reference for the middleware system, including the built-in timing_middleware function and how to write custom middleware for Own WSGI"
+---
+
+Middleware in Own WSGI is a function-wrapping pattern: each middleware is a callable that accepts a route handler and returns a new callable that adds behaviour before or after the original handler runs. When a request arrives, `WSGIApplication` passes the matched route handler through every registered middleware in order before invoking it. This lets you add cross-cutting concerns — timing, logging, authentication — without modifying individual handlers.
+
+## Middleware protocol
+
+A middleware follows a simple two-layer callable signature. The outer function receives the handler to wrap; the inner function receives the request and returns a response.
+
+```python
+def my_middleware(func: callable) -> callable:
+    def wrapper(request):
+        # logic before the handler
+        response = func(request)
+        # logic after the handler
+        return response
+    return wrapper
+```
+
+<Note>
+  The `request` parameter passed to `wrapper` is a `Request` instance built from the WSGI environ. The return value must be a `Response` object or a value that `WSGIApplication` can coerce into one (a `dict` becomes `JSONResponse`, any other value becomes `PlainTextResponse`).
+</Note>
+
+## Built-in middleware
+
+### `timing_middleware`
+
+`timing_middleware` is the only middleware shipped with Own WSGI. It records the wall-clock time spent inside the handler and prints the duration to stdout.
+
+**Source** (`wsgi/application/middleware.py`):
+
+```python
+import time
+
+def timing_middleware(func):
+    def wrapper(request):
+        start = time.time()
+        response = func(request)
+        end = time.time()
+        print(f"Request took {end - start} seconds.")
+        return response
+    return wrapper
+```
+
+For every request the handler handles, you will see a line like the following in your terminal:
+
+```
+Request took 0.000123 seconds.
+```
+
+<Tip>
+  `timing_middleware` uses `time.time()`, which measures wall-clock time. For profiling CPU-bound handlers, consider `time.perf_counter()` in your own middleware instead.
+</Tip>
+
+**Registering `timing_middleware`:**
+
+Pass it inside a list to the `middleware` parameter of `WSGIApplication`:
+
+```python
+from wsgi.application import WSGIApplication
+from wsgi.application.middleware import timing_middleware
+
+app = WSGIApplication(middleware=[timing_middleware])
+```
+
+## How `apply_middleware` works
+
+`WSGIApplication.apply_middleware` is called internally every time a matching route is found. It iterates over the middleware list and wraps the handler once per middleware, left to right.
+
+**Source** (`wsgi/application/application.py`):
+
+```python
+def apply_middleware(self, func):
+    if self.middleware is not None:
+        for middleware in self.middleware:
+            func = middleware(func)
+    return func
+```
+
+After the loop, `func` is the innermost handler wrapped by every middleware in the list. The first middleware in the list becomes the outermost wrapper, so it runs first on the way in and last on the way out.
+
+<Info>
+  `apply_middleware` is called per request, not once at startup. The original handler stored in the router is never mutated.
+</Info>
+
+## Writing custom middleware
+
+Follow the same two-layer pattern used by `timing_middleware`. The example below adds a simple request logger that prints the HTTP method and path for every request.
+
+```python
+import sys
+
+def logging_middleware(func):
+    def wrapper(request):
+        print(
+            f"Query params: {request.query}",
+            file=sys.stdout,
+            flush=True,
+        )
+        response = func(request)
+        print(f"Response status: {response.status}", file=sys.stdout, flush=True)
+        return response
+    return wrapper
+```
+
+Register it the same way as any other middleware:
+
+```python
+from wsgi.application import WSGIApplication
+from wsgi.application.middleware import timing_middleware
+
+app = WSGIApplication(middleware=[logging_middleware])
+```
+
+## Composing multiple middlewares
+
+Pass more than one middleware in the list to layer them. Middlewares are applied left to right, so the first entry in the list wraps outermost and executes first.
+
+```python
+from wsgi.application import WSGIApplication
+from wsgi.application.middleware import timing_middleware
+
+app = WSGIApplication(middleware=[logging_middleware, timing_middleware])
+```
+
+With this configuration, request execution follows this order:
+
+1. `logging_middleware` wrapper runs — logs the method and path
+2. `timing_middleware` wrapper runs — records the start time
+3. The route handler runs
+4. `timing_middleware` wrapper resumes — records the end time and prints duration
+5. `logging_middleware` wrapper resumes — returns the response
+
+<Warning>
+  The order of middlewares matters. Placing `timing_middleware` before `logging_middleware` means the timing measurement includes the time spent inside `logging_middleware` as well as the handler.
+</Warning>

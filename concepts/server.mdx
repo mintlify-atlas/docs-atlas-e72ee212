@@ -1,0 +1,102 @@
+---
+title: "The WSGI server: socket-based HTTP server in Python"
+description: "How WSGIServer uses Python's socket and threading modules to accept connections, parse HTTP, and dispatch each request to a WSGI application."
+---
+
+The server layer in Own WSGI is a hand-rolled TCP server built on Python's `socket` and `threading` standard library modules. It accepts raw HTTP bytes from clients, parses them into a WSGI `environ` dict, calls your application, and writes the HTTP response back — all without depending on an external server like Gunicorn or uWSGI.
+
+## WSGIServer
+
+`WSGIServer` is the top-level class you instantiate to bind a port and start accepting connections. It takes three constructor parameters.
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `host` | `str` | `"localhost"` | The hostname or IP address to bind to. |
+| `port` | `int` | `8080` | The TCP port to listen on. |
+| `app` | `callable` | `None` | A WSGI-callable application. Required — the server exits if omitted. |
+
+```python
+from wsgi.server import WSGIServer
+from wsgi.application import WSGIApplication
+
+app = WSGIApplication()
+
+server = WSGIServer("0.0.0.0", 8081, app)
+server.server_forever()
+```
+
+## The server_forever() loop
+
+Calling `server_forever()` enters an infinite accept loop. The sequence on each iteration is:
+
+<Steps>
+  <Step title="Create and bind a TCP socket">
+    A new `socket.AF_INET` / `socket.SOCK_STREAM` socket is created, bound to `(host, port)`, and set with `SO_REUSEADDR` so the port can be reused immediately after a restart.
+  </Step>
+  <Step title="Listen for connections">
+    `server_socket.listen(1)` marks the socket as passive, ready to accept incoming TCP connections.
+  </Step>
+  <Step title="Accept a connection">
+    `server_socket.accept()` blocks until a client connects, returning a `(client_socket, client_address)` pair.
+  </Step>
+  <Step title="Spawn a Session thread">
+    A `Session` is constructed for the connection and handed to a `threading.Thread`. The thread is started immediately, so the accept loop returns to waiting for the next client without delay.
+  </Step>
+</Steps>
+
+```python
+# Simplified view of server_forever()
+while True:
+    client_socket, client_address = server_socket.accept()
+    session = Session(client_socket, client_address, self.app)
+    thread = threading.Thread(target=session.run)
+    thread.start()
+```
+
+The loop exits cleanly on `KeyboardInterrupt`, closing the server socket and calling `sys.exit(0)`.
+
+## Multi-threaded design
+
+Every accepted connection runs in its own `threading.Thread`. This means multiple clients can be served concurrently — one slow request does not block others. Each thread owns a single `Session` instance, so there is no shared mutable state between connections.
+
+<Note>
+  The current implementation passes `1` to `server_socket.listen()`, which limits the kernel's backlog queue to one pending connection. For production loads, this value should be increased.
+</Note>
+
+## Session class
+
+`Session` owns everything needed to handle a single HTTP connection: the raw socket, the HTTP parser, and the WSGI request/response objects.
+
+```python
+class Session:
+    def __init__(self, client_socket, client_address, app):
+        self.client_socket = client_socket
+        self.client_address = client_address
+        self.app = app
+        self.parser = HttpRequestParser(self)
+        self.response = WSGIResponse()
+        self.request = WSGIRequest()
+```
+
+`Session.run()` reads raw bytes from the socket in chunks (up to `BUFFER_ZISE` bytes — the constant defined in `wsgi/server/constant.py`) and feeds them to `HttpRequestParser`. The parser fires callbacks on the `Session` as it recognises each part of the HTTP message:
+
+| Callback | Triggered when |
+|----------|----------------|
+| `on_url(url)` | The request line (method + path) is parsed. |
+| `on_header(name, value)` | Each header line is parsed. |
+| `on_body(body)` | Request body bytes are available. |
+| `on_message_complete()` | The full request has been received. |
+
+When `on_message_complete()` fires, the session converts the accumulated `WSGIRequest` into a WSGI `environ` dict, calls `self.app(environ, start_response)`, joins the response body chunks, serialises the HTTP response, and sends it back over the socket. The `response.is_sent` flag is then `True`, which causes `run()` to exit and the socket to close.
+
+```python
+def on_message_complete(self):
+    environ = self.request.to_environ()
+    body_chunks = self.app(environ, self.response.start_response)
+    self.response.body = b"".join(body_chunks)
+    self.client_socket.send(self.response.to_http())
+```
+
+<Tip>
+  The `HttpRequestParser` uses a `SplitBuffer` internally — a simple byte accumulator that pops lines at `\r\n` boundaries. This lets the parser handle data that arrives in multiple TCP segments correctly.
+</Tip>

@@ -1,0 +1,117 @@
+---
+title: "Middleware: wrapping route handlers in Own WSGI"
+description: "How to write and compose middleware functions that wrap request handlers to add cross-cutting behavior like timing, logging, and authentication."
+---
+
+Middleware in Own WSGI follows a simple higher-order function pattern: a middleware is a callable that accepts a handler function and returns a new function that wraps it. This lets you run code before and after every matched route handler without modifying the handler itself. The pattern is identical to Python decorators.
+
+## The middleware pattern
+
+A middleware function takes a single argument — the next handler in the chain — and returns a `wrapper` function with the signature `(request) -> response`.
+
+```python
+def my_middleware(func):
+    def wrapper(request):
+        # code that runs before the handler
+        response = func(request)
+        # code that runs after the handler
+        return response
+    return wrapper
+```
+
+## Built-in timing_middleware
+
+Own WSGI ships with one built-in middleware that measures and prints the wall-clock time taken by each handler.
+
+```python
+import time
+
+def timing_middleware(func):
+    """Middleware to print the time taken for each request."""
+
+    def wrapper(request):
+        start = time.time()
+        response = func(request)
+        end = time.time()
+        print(f"Request took {end - start} seconds.")
+        return response
+
+    return wrapper
+```
+
+## Registering middleware
+
+Pass a list of middleware callables to the `WSGIApplication` constructor. All registered middleware is applied to every matched route — there is no per-route filtering.
+
+```python
+from wsgi.application import WSGIApplication
+from wsgi.application.middleware import timing_middleware
+
+app = WSGIApplication(
+    middleware=[
+        timing_middleware,
+    ]
+)
+```
+
+## How apply_middleware() chains middleware
+
+`WSGIApplication.apply_middleware()` iterates over `self.middleware` and wraps the handler repeatedly. Each middleware receives the result of the previous wrap:
+
+```python
+def apply_middleware(self, func):
+    if self.middleware is not None:
+        for middleware in self.middleware:
+            func = middleware(func)
+    return func
+```
+
+With `middleware=[a, b, c]`, the call order is `a → b → c → handler → c → b → a`. The first middleware in the list is the outermost wrapper.
+
+<Note>
+  `apply_middleware` is only called when a matching route is found. Requests that result in a `404 NOT FOUND` are returned immediately, bypassing the middleware chain.
+</Note>
+
+## Writing custom middleware
+
+<Accordion title="Logging middleware">
+  ```python
+  def logging_middleware(func):
+      def wrapper(request):
+          print(f"Incoming request with query: {request.query}")
+          response = func(request)
+          print(f"Response status: {response.status}")
+          return response
+      return wrapper
+  ```
+</Accordion>
+
+<Accordion title="Authentication middleware">
+  ```python
+  from wsgi.application.response import HTTPErrorResponse
+
+  def auth_middleware(func):
+      def wrapper(request):
+          token = request.headers.get("AUTHORIZATION")
+          if token != "Bearer secret-token":
+              return HTTPErrorResponse(status="401 UNAUTHORIZED", body="Unauthorized")
+          return func(request)
+      return wrapper
+  ```
+</Accordion>
+
+Register multiple middleware together by appending them to the list:
+
+```python
+app = WSGIApplication(
+    middleware=[
+        logging_middleware,
+        auth_middleware,
+        timing_middleware,
+    ]
+)
+```
+
+<Tip>
+  Order matters. The first middleware in the list wraps all the others, so it runs first on the way in and last on the way out. Put broad cross-cutting concerns (logging, timing) before narrower ones (auth, validation).
+</Tip>

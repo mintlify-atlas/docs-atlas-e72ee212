@@ -1,0 +1,139 @@
+---
+title: "Get started with Own WSGI in 5 minutes"
+description: "Step-by-step guide to building and running your first WSGI application with routing for plain text, HTML, and JSON responses using Own WSGI."
+---
+
+This guide walks you through creating a small WSGI application that handles four routes: a plain-text index listing all registered paths, an HTML page, a JSON endpoint that accepts a query parameter, and a POST echo endpoint that returns whatever body you send it. By the end you will have a running server you can test with curl or a browser.
+
+<Steps>
+  <Step title="Create your application file">
+    Create a file named `app.py` in a directory of your choice and paste in the following code:
+
+    ```python
+    """A simple WSGI application example."""
+
+    from wsgi.server import WSGIServer
+    from wsgi.application import WSGIApplication
+    from wsgi.application.request import Request
+    from wsgi.application.response import (
+        PlainTextResponse,
+        HTMLResponse,
+        JSONResponse,
+        NotFoundResponse,
+        HTTPErrorResponse,
+    )
+    from wsgi.application.middleware import timing_middleware
+
+    app = WSGIApplication(
+        middleware=[
+            timing_middleware,
+        ]
+    )
+
+    @app.get("/")
+    def index(request: Request) -> PlainTextResponse:
+        routes = [route.path for route in app.router.routes]
+        return PlainTextResponse(
+            status="200 OK", body="\n".join(routes) if routes else "No routes found."
+        )
+
+    @app.get("/html")
+    def html(request: Request) -> HTMLResponse:
+        routes = [f'<li><a href="{route.path}">{route.path}</a></li>' for route in app.router.routes]
+        routes_html = f'<ul>{"".join(routes)}</ul>'
+        return HTMLResponse(body=f"<h1>Hello, World!</h1>{routes_html}", status="200 OK")
+
+    @app.get("/json")
+    def json(request: Request) -> JSONResponse:
+        if request.query.get("name") is not None:
+            return JSONResponse(body={"message": f"Hello, {request.query.get('name')}!"})
+        return JSONResponse(body={"message": "Hello, World!"})
+
+    @app.post("/echo")
+    def echo(request: Request) -> PlainTextResponse:
+        return PlainTextResponse(body=request.body.decode("utf-8"))
+
+    if __name__ == "__main__":
+        server = WSGIServer("0.0.0.0", 8081, app)
+        server.server_forever()
+    ```
+
+    Here is what each route does:
+
+    | Route | Method | Description |
+    |---|---|---|
+    | `/` | GET | Returns a plain-text list of every registered route path. |
+    | `/html` | GET | Returns an HTML page with a heading and a linked list of routes. |
+    | `/json` | GET | Returns `{"message": "Hello, World!"}`, or uses the `name` query parameter if provided. |
+    | `/echo` | POST | Reads the raw request body and echoes it back as plain text. |
+  </Step>
+
+  <Step title="Run the server">
+    Start the server from the same directory as `app.py`:
+
+    ```bash
+    python app.py
+    ```
+
+    The server binds to all interfaces on port `8081`. You should see output from `timing_middleware` for each request once traffic arrives.
+  </Step>
+
+  <Step title="Test your routes">
+    Open a new terminal and use curl to exercise each endpoint:
+
+    ```bash
+    # Plain-text index listing all routes
+    curl http://localhost:8081/
+
+    # HTML response
+    curl http://localhost:8081/html
+
+    # JSON response (no query parameter)
+    curl http://localhost:8081/json
+
+    # JSON response with a name query parameter
+    curl "http://localhost:8081/json?name=Alice"
+
+    # POST echo — sends a body and receives it back
+    curl -X POST http://localhost:8081/echo \
+      -d "hello from curl"
+    ```
+
+    You can also open `http://localhost:8081/html` directly in a browser to see the rendered HTML output.
+
+    <Tip>
+      Try visiting `http://localhost:8081/json?name=YourName` in your browser to see the personalised JSON greeting. The `request.query` dictionary gives you access to any query string parameters without extra parsing.
+    </Tip>
+  </Step>
+</Steps>
+
+## Adding middleware
+
+The application above already includes `timing_middleware`, which measures and logs how long each request takes to process. Middleware is passed as a list when constructing `WSGIApplication`:
+
+```python
+from wsgi.application.middleware import timing_middleware
+
+app = WSGIApplication(
+    middleware=[
+        timing_middleware,
+    ]
+)
+```
+
+Middleware functions wrap the request/response cycle. Each function in the list is applied in order, letting you log, authenticate, or transform requests and responses before they reach your route handlers.
+
+<Note>
+  Middleware runs for every request regardless of which route is matched. Keep middleware lightweight to avoid adding latency to all responses.
+</Note>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Routing" icon="route" href="/concepts/routing">
+    Learn how the router matches URLs to handler functions and how route lookup works.
+  </Card>
+  <Card title="Middleware" icon="layers" href="/concepts/middleware">
+    Understand the middleware execution model and how to write your own middleware functions.
+  </Card>
+</CardGroup>

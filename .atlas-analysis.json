@@ -1,0 +1,94 @@
+{
+  "projectType": "framework",
+  "projectName": "Own WSGI",
+  "projectDescription": "A educational tutorial implementation of a WSGI server and application framework built from scratch in Python, covering HTTP parsing, routing, middleware, and response handling.",
+  "theme": "palm",
+  "primaryColor": "#3B82F6",
+  "lightColor": "#DBEAFE",
+  "darkColor": "#1E3A5F",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Guide",
+        "groups": [
+          {
+            "group": "Introduction",
+            "pages": ["introduction", "what-is-wsgi"]
+          },
+          {
+            "group": "Getting Started",
+            "pages": ["getting-started/installation", "getting-started/quickstart"]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/server",
+              "concepts/application",
+              "concepts/routing",
+              "concepts/request-response",
+              "concepts/middleware",
+              "concepts/templates"
+            ]
+          },
+          {
+            "group": "Deployment",
+            "pages": ["deployment/docker", "deployment/running"]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Server",
+            "pages": ["api/wsgi-server", "api/session"]
+          },
+          {
+            "group": "Application",
+            "pages": ["api/wsgi-application", "api/router", "api/request", "api/response", "api/template"]
+          },
+          {
+            "group": "Middleware",
+            "pages": ["api/middleware"]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Pure Python WSGI server built on raw sockets (no external dependencies)",
+    "HTTP request parser with start-line, header, and body parsing",
+    "Decorator-based routing supporting GET, POST, PUT, DELETE methods",
+    "Pluggable middleware system with function wrapping pattern",
+    "Response types: PlainText, HTML, JSON, NotFound, HTTPError",
+    "Simple template engine with Python str.format() interpolation",
+    "Multi-threaded request handling via Python threading",
+    "Docker support for containerized deployment",
+    "Compatible with any WSGI-compliant application (e.g. FastAPI)"
+  ],
+  "publicApiSurface": [
+    "WSGIServer(host, port, app)",
+    "WSGIServer.server_forever()",
+    "WSGIApplication(middleware, template_engine)",
+    "WSGIApplication.get(path)",
+    "WSGIApplication.post(path)",
+    "WSGIApplication.put(path)",
+    "WSGIApplication.delete(path)",
+    "WSGIApplication.route(path)",
+    "WSGIApplication.apply_middleware(func)",
+    "WSGIApplication.template_engine(template_path)",
+    "Request.from_environ(environ)",
+    "Request.query",
+    "Request.body",
+    "Request.headers",
+    "PlainTextResponse(status, headers, body)",
+    "HTMLResponse(status, headers, body)",
+    "JSONResponse(status, headers, body)",
+    "NotFoundResponse()",
+    "HTTPErrorResponse(status, body)",
+    "timing_middleware(func)",
+    "Router.register(path, http_method, func)",
+    "Router.get_route_handler(path, http_method)",
+    "Template(template).render(**kwargs)"
+  ]
+}

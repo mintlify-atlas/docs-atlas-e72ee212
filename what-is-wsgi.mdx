@@ -1,0 +1,114 @@
+---
+title: "What is WSGI? The Python web server gateway interface"
+description: "WSGI (PEP 3333) is the standard interface between Python web servers and applications, letting frameworks like Flask and Django run on any server."
+---
+
+WSGI — the Web Server Gateway Interface — is the contract that allows any Python web application to run on any compliant web server without modification. Defined in [PEP 3333](https://peps.python.org/pep-3333/), it is the reason you can serve a Flask app with Gunicorn, uWSGI, or a custom server like Own WSGI without changing a single line of application code. Understanding WSGI is foundational to understanding how Python web frameworks work at the lowest level.
+
+## The two sides of WSGI
+
+Every WSGI deployment has two participants:
+
+- **The WSGI server** — Accepts raw HTTP connections from clients, parses the request, and calls the WSGI application with a standardized set of arguments.
+- **The WSGI application** — A Python callable (a function or a class with `__call__`) that receives the request data, processes it, and returns the response body.
+
+The server and the application communicate through a single, well-defined interface: the server calls `app(environ, start_response)` and the application returns an iterable of byte strings.
+
+## The environ dictionary
+
+The first argument passed to a WSGI application is `environ`, a plain Python dictionary containing all information about the incoming HTTP request. PEP 3333 specifies the exact keys that must be present. Own WSGI constructs this dictionary in `WSGIRequest.to_environ()`:
+
+```python
+environ = {
+    "REQUEST_METHOD": self.http_method,
+    "PATH_INFO": path_parts[0],
+    "QUERY_STRING": path_parts[1] if len(path_parts) > 1 else "",
+    "SERVER_NAME": "127.0.0.1",
+    "SERVER_PORT": "5000",
+    "SERVER_PROTOCOL": "HTTP/1.1",
+    "CONTENT_TYPE": headers_dict.get("Content-Type", ""),
+    "CONTENT_LENGTH": headers_dict.get("Content-Length", ""),
+    "wsgi.version": (1, 0),
+    "wsgi.url_scheme": "http",
+    "wsgi.input": self.body,
+    "wsgi.errors": BytesIO(),
+    "wsgi.multithread": True,
+    "wsgi.multiprocess": False,
+    "wsgi.run_once": False,
+    **{f"HTTP_{name}": value for name, value in self.headers},
+}
+```
+
+The CGI-style keys (`REQUEST_METHOD`, `PATH_INFO`, etc.) carry the HTTP request data. The `wsgi.*` keys carry server metadata and I/O streams. HTTP headers are prefixed with `HTTP_` and added dynamically.
+
+## The start_response callable
+
+The second argument is `start_response`, a callable provided by the server. The application must call it before returning the response body, passing the HTTP status string and a list of response header tuples:
+
+```python
+def start_response(self, status: str, headers: list[tuple[str, str]], exc_info=None):
+    """Start the response with the status and headers."""
+    self.status = status
+    self.headers = headers
+```
+
+The application calls `start_response("200 OK", [("Content-Type", "text/plain")])` and then returns an iterable of `bytes` objects that make up the response body.
+
+## A minimal WSGI application
+
+The simplest possible WSGI-compliant callable looks like this:
+
+```python
+def simple_app(environ, start_response):
+    status = "200 OK"
+    headers = [("Content-Type", "text/plain")]
+    start_response(status, headers)
+    return [b"Hello, World!"]
+```
+
+Own WSGI's `WSGIApplication.__call__` follows the same contract while adding routing and middleware on top:
+
+```python
+def __call__(self, environ, start_response):
+    route_handler = self.router.get_route_handler(
+        environ["PATH_INFO"], environ["REQUEST_METHOD"]
+    )
+    if route_handler is None:
+        response = NotFoundResponse()
+    else:
+        route_handler = self.apply_middleware(route_handler)
+        request = Request.from_environ(environ)
+        response = route_handler(request=request)
+        if isinstance(response, dict):
+            response = JSONResponse(body=response)
+        elif not isinstance(response, BaseResponse):
+            response = PlainTextResponse(body=response)
+    start_response(response.status, response.headers)
+    return [response.body]
+```
+
+The server then calls this callable for every request in `Session.on_message_complete()`:
+
+```python
+environ = self.request.to_environ()
+body_chunks = self.app(environ, self.response.start_response)
+self.response.body = b"".join(body_chunks)
+self.client_socket.send(self.response.to_http())
+```
+
+## How Own WSGI implements PEP 3333
+
+Own WSGI is a direct, line-by-line implementation of the spec:
+
+| PEP 3333 requirement | Own WSGI implementation |
+|---|---|
+| Server builds `environ` dict | `WSGIRequest.to_environ()` in `wsgi/server/wsgi.py` |
+| Server provides `start_response` callable | `WSGIResponse.start_response()` in `wsgi/server/wsgi.py` |
+| Application is a callable accepting `(environ, start_response)` | `WSGIApplication.__call__()` in `wsgi/application/application.py` |
+| Application calls `start_response` before returning body | Last two lines of `WSGIApplication.__call__()` |
+| Application returns iterable of byte strings | `return [response.body]` |
+| Server joins iterable and sends HTTP response | `b"".join(body_chunks)` in `Session.on_message_complete()` |
+
+<Tip>
+  PEP 3333 is short and readable — the full specification is about 3,000 words. Reading it alongside the Own WSGI source code is the fastest way to understand every design decision in the project. You can find it at [peps.python.org/pep-3333](https://peps.python.org/pep-3333/).
+</Tip>

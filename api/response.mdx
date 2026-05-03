@@ -1,0 +1,215 @@
+---
+title: "Response classes — HTTP response types in Own WSGI"
+description: "API reference for all response classes including PlainTextResponse, HTMLResponse, JSONResponse, NotFoundResponse, and HTTPErrorResponse"
+---
+
+Own WSGI provides a small hierarchy of response classes built on top of `BaseResponse`. Each subclass sets the appropriate `Content-Type` header, handles body encoding, and can be returned directly from a route handler. `WSGIApplication.__call__` also auto-wraps raw `dict` returns in `JSONResponse` and bare string returns in `PlainTextResponse`, but using an explicit response class gives full control over the status code and headers.
+
+<Note>
+All response bodies are automatically converted to `bytes` during construction. You never need to encode the body yourself before passing it to a response class.
+</Note>
+
+## `BaseResponse`
+
+The base class for all responses. Subclasses call `super().__init__()` to set status, headers, body, and content type. `Content-Type` and `Content-Length` headers are appended automatically if not already present.
+
+```python
+BaseResponse(
+    status: str = "200 OK",
+    headers: Optional[List[Tuple[str, str]]] = None,
+    body: Optional[Any] = None,
+    content_type: Optional[str] = None,
+)
+```
+
+<ParamField body="status" type="str" default="200 OK">
+  The HTTP status string, e.g. `"200 OK"` or `"404 NOT FOUND"`.
+</ParamField>
+
+<ParamField body="headers" type="List[Tuple[str, str]]" default="[]">
+  A list of `(header-name, header-value)` tuples. `Content-Type` and `Content-Length` are appended automatically if absent.
+</ParamField>
+
+<ParamField body="body" type="Any" default="b&quot;&quot;">
+  The response body. Passed through `body_conversion` (a classmethod) before storage. The base implementation returns the value unchanged; subclasses encode to `bytes`.
+</ParamField>
+
+<ParamField body="content_type" type="str" default="text/plain">
+  The MIME type to use for the `Content-Type` header. Subclasses set this at the class level.
+</ParamField>
+
+---
+
+## `PlainTextResponse`
+
+Returns a response with `Content-Type: text/plain`. The body is encoded to UTF-8 bytes automatically.
+
+```python
+PlainTextResponse(
+    status: str = "200 OK",
+    headers: Optional[List[Tuple[str, str]]] = None,
+    body: Optional[Any] = None,
+)
+```
+
+<ParamField body="status" type="str" default="200 OK">
+  HTTP status string.
+</ParamField>
+
+<ParamField body="headers" type="List[Tuple[str, str]]" default="[]">
+  Additional response headers.
+</ParamField>
+
+<ParamField body="body" type="str">
+  Plain text string. Encoded to UTF-8 bytes automatically.
+</ParamField>
+
+**Example:**
+
+```python
+@app.get("/")
+def index(request: Request) -> PlainTextResponse:
+    routes = [route.path for route in app.router.routes]
+    return PlainTextResponse(
+        status="200 OK",
+        body="\n".join(routes) if routes else "No routes found.",
+    )
+```
+
+---
+
+## `HTMLResponse`
+
+Returns a response with `Content-Type: text/html`. The body is encoded to UTF-8 bytes automatically.
+
+```python
+HTMLResponse(
+    status: str = "200 OK",
+    headers: Optional[List[Tuple[str, str]]] = None,
+    body: Optional[Any] = None,
+)
+```
+
+<ParamField body="status" type="str" default="200 OK">
+  HTTP status string.
+</ParamField>
+
+<ParamField body="headers" type="List[Tuple[str, str]]" default="[]">
+  Additional response headers.
+</ParamField>
+
+<ParamField body="body" type="str">
+  HTML string. Encoded to UTF-8 bytes automatically.
+</ParamField>
+
+**Example:**
+
+```python
+@app.get("/html")
+def html(request: Request) -> HTMLResponse:
+    routes = [
+        f'<li><a href="{route.path}">{route.path}</a></li>'
+        for route in app.router.routes
+    ]
+    routes_html = f'<ul>{"".join(routes)}</ul>'
+    return HTMLResponse(body=f"<h1>Hello, World!</h1>{routes_html}", status="200 OK")
+```
+
+---
+
+## `JSONResponse`
+
+Returns a response with `Content-Type: application/json`. The body is serialized via `json.dumps` and encoded to UTF-8 bytes automatically. Pass a `dict` (or any JSON-serializable value) as the body.
+
+```python
+JSONResponse(
+    status: str = "200 OK",
+    headers: Optional[List[Tuple[str, str]]] = None,
+    body: Optional[Any] = None,
+)
+```
+
+<ParamField body="status" type="str" default="200 OK">
+  HTTP status string.
+</ParamField>
+
+<ParamField body="headers" type="List[Tuple[str, str]]" default="[]">
+  Additional response headers.
+</ParamField>
+
+<ParamField body="body" type="Any">
+  Any JSON-serializable value — typically a `dict` or `list`. Serialized with `json.dumps` and encoded to UTF-8 bytes automatically.
+</ParamField>
+
+**Example:**
+
+```python
+@app.get("/json")
+def json_view(request: Request) -> JSONResponse:
+    name = request.query.get("name")
+    if name is not None:
+        return JSONResponse(body={"message": f"Hello, {name}!"})
+    return JSONResponse(body={"message": "Hello, World!"})
+```
+
+<Tip>
+Route handlers that return a plain `dict` are automatically wrapped in `JSONResponse` by `WSGIApplication.__call__`. Explicit `JSONResponse` is useful when you need a non-200 status code.
+</Tip>
+
+---
+
+## `NotFoundResponse`
+
+A convenience response for HTTP 404. Takes no parameters.
+
+```python
+NotFoundResponse()
+```
+
+Internally equivalent to `PlainTextResponse(status="404 NOT FOUND", body="Not Found")`.
+
+**Example:**
+
+```python
+@app.get("/template")
+def template_view(request: Request) -> HTMLResponse:
+    render_result = app.template_engine("index.html").render(message="Hello")
+    if not render_result:
+        return NotFoundResponse()
+    return HTMLResponse(body=render_result)
+```
+
+---
+
+## `HTTPErrorResponse`
+
+Returns a plain-text response with a custom error status code. Useful for returning `4xx` or `5xx` responses with a descriptive body.
+
+```python
+HTTPErrorResponse(status: str, body: str)
+```
+
+<ParamField body="status" type="str" required>
+  The HTTP status string, e.g. `"500 INTERNAL SERVER ERROR"` or `"403 FORBIDDEN"`.
+</ParamField>
+
+<ParamField body="body" type="str" required>
+  The plain-text error description. Encoded to UTF-8 bytes automatically.
+</ParamField>
+
+**Example:**
+
+```python
+@app.get("/json")
+def json_view(request: Request) -> JSONResponse:
+    if request.query.get("error") is not None:
+        return HTTPErrorResponse(
+            status="500 INTERNAL SERVER ERROR",
+            body="Internal Server Error",
+        )
+    return JSONResponse(body={"message": "Hello, World!"})
+```
+
+<Warning>
+`HTTPErrorResponse` inherits from `PlainTextResponse`, so its body is always sent as `text/plain`. Use `JSONResponse` directly with a non-200 status if you need a JSON error body.
+</Warning>

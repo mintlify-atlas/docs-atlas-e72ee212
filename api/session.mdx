@@ -1,0 +1,118 @@
+---
+title: "Session — per-connection HTTP request handler"
+description: "API reference for Session, the per-connection handler that parses raw HTTP bytes, builds the WSGI environ, and writes the response back."
+---
+
+`Session` manages the full lifecycle of a single client connection. `WSGIServer` instantiates one `Session` per accepted socket and runs it in a dedicated thread. The session feeds raw socket data into an incremental HTTP parser, collects the parsed pieces through a set of callbacks, and — once the message is complete — builds the WSGI environ, calls the application, and writes the HTTP response back to the client.
+
+<Note>
+  `Session` is an internal implementation detail of `WSGIServer`. In normal usage you do not create or interact with `Session` instances directly.
+</Note>
+
+## Class signature
+
+```python
+Session(client_socket, client_address, app)
+```
+
+## Constructor parameters
+
+<ParamField path="client_socket" type="socket.socket" required>
+  The connected TCP socket returned by `server_socket.accept()`. Used to read request data and write the response.
+</ParamField>
+
+<ParamField path="client_address" type="tuple" required>
+  A `(host, port)` tuple identifying the remote client. Used for access logging.
+</ParamField>
+
+<ParamField path="app" type="callable" required>
+  The WSGI application callable, forwarded from `WSGIServer`. Called once per request with `(environ, start_response)`.
+</ParamField>
+
+## Methods
+
+### `run()`
+
+Reads data from `client_socket` in a loop, feeding each chunk to the HTTP parser until `WSGIResponse.is_sent` becomes `True`. Closes the socket when the loop exits.
+
+This method is the `target` passed to `threading.Thread` by `WSGIServer` and runs on its own thread for every connection.
+
+**Parameters:** none
+
+**Returns:** none
+
+---
+
+### `on_url(url: bytes)`
+
+Parser callback invoked when the request line has been fully parsed. Decodes the HTTP method and request path and stores them on the internal `WSGIRequest`.
+
+<ParamField path="url" type="bytes" required>
+  The raw request URL as received from the parser (e.g. `b"/json?name=world"`).
+</ParamField>
+
+---
+
+### `on_header(name: bytes, value: bytes)`
+
+Parser callback invoked once for each HTTP header in the request. Decodes both the header name and value and appends them to `WSGIRequest.headers`.
+
+<ParamField path="name" type="bytes" required>
+  The header field name (e.g. `b"Content-Type"`).
+</ParamField>
+
+<ParamField path="value" type="bytes" required>
+  The header field value (e.g. `b"application/json"`).
+</ParamField>
+
+---
+
+### `on_body(body: bytes)`
+
+Parser callback invoked when body data is available. Writes the chunk into the `BytesIO` buffer on `WSGIRequest` and seeks back to position 0 so the application can read from the start.
+
+<ParamField path="body" type="bytes" required>
+  A chunk of the request body.
+</ParamField>
+
+---
+
+### `on_message_complete()`
+
+Parser callback invoked when the full HTTP message has been received. This is where the WSGI call takes place.
+
+**Parameters:** none
+
+**Returns:** none
+
+The method:
+1. Calls `WSGIRequest.to_environ()` to build the PEP 3333 environ dict.
+2. Calls the WSGI application with `(environ, response.start_response)`.
+3. Joins the returned body chunks into a single `bytes` object.
+4. Serialises the status, headers, and body into an HTTP response and sends it over the socket.
+
+```python
+def on_message_complete(self):
+    """Handle the message complete callback"""
+    print_log("Received request completely.")
+    environ = self.request.to_environ()
+    body_chunks = self.app(environ, self.response.start_response)
+    self.response.body = b"".join(body_chunks)
+    self.client_socket.send(self.response.to_http())
+    log_request(self.client_address, self.request, self.response)
+```
+
+## Parser callback protocol
+
+`Session` acts as the callback handler for `HttpRequestParser`. The parser calls the methods above as it processes the incoming byte stream:
+
+| Callback              | Triggered when                              |
+| --------------------- | ------------------------------------------- |
+| `on_url`              | The request line (method + URL) is parsed   |
+| `on_header`           | Each individual header field is parsed      |
+| `on_body`             | Body data is available (may be called multiple times) |
+| `on_message_complete` | The entire HTTP message has been received   |
+
+<Info>
+  Because the parser is incremental, `on_body` may be called more than once for large request bodies. Each call appends to the same `BytesIO` buffer. `on_message_complete` is called exactly once per request.
+</Info>

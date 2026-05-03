@@ -1,0 +1,69 @@
+---
+title: "Install Own WSGI and set up your Python environment"
+description: "Learn what prerequisites you need and how to install Own WSGI by cloning from GitHub and running pip install to set up your environment."
+---
+
+Own WSGI is a pure-Python WSGI server and application framework built for educational purposes. It has no external dependencies — everything it needs comes from the Python standard library. This page walks you through cloning the repository and installing the package locally.
+
+## Prerequisites
+
+Before you install Own WSGI, make sure you have the following tools available:
+
+- **Python 3.11 or higher** — Own WSGI targets Python 3.11. Earlier versions are not supported.
+- **git** — required to clone the repository from GitHub.
+
+<Steps>
+  <Step title="Clone the repository">
+    Clone the Own WSGI repository from GitHub to your local machine:
+
+    ```bash
+    git clone https://github.com/rafnixg/own_wsgi.git
+    cd own_wsgi
+    ```
+  </Step>
+
+  <Step title="Install the package with pip">
+    Install Own WSGI and its sub-packages using pip's local install mode. This registers the `wsgi` package on your Python path so you can import it from any project:
+
+    ```bash
+    pip install .
+    ```
+
+    The `setup.py` at the root of the project defines what gets installed:
+
+    ```python
+    from setuptools import setup, find_packages
+
+    setup(
+        name="wsgi",
+        description="A tutorial implementation of a WSGI server and application.",
+        version="0.0.1",
+        packages=find_packages(),
+    )
+    ```
+
+    `find_packages()` automatically discovers the `wsgi` package and all of its sub-packages (`wsgi.server`, `wsgi.application`, etc.).
+
+    <Note>
+      Own WSGI has no third-party dependencies. The `pip install .` command only installs the `wsgi` package itself — no additional libraries are downloaded.
+    </Note>
+  </Step>
+
+  <Step title="Verify the installation">
+    Confirm that the `wsgi` package is importable in your Python environment:
+
+    ```bash
+    python -c "from wsgi.server import WSGIServer; print('Installation successful')"
+    ```
+
+    You should see:
+
+    ```
+    Installation successful
+    ```
+
+    If you see a `ModuleNotFoundError`, make sure you ran `pip install .` from inside the cloned repository directory.
+  </Step>
+</Steps>
+
+With the package installed, you are ready to build your first WSGI application. Continue to the [Quickstart](/getting-started/quickstart) to run a server in under five minutes.

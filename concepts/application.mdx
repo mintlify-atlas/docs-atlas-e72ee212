@@ -1,0 +1,101 @@
+---
+title: "WSGI application: routing, middleware, and request handling"
+description: "How WSGIApplication acts as the WSGI callable, dispatching requests through the router and applying middleware to every matched route handler."
+---
+
+`WSGIApplication` is the central object in an Own WSGI project. It is a valid WSGI callable — you pass an instance directly to `WSGIServer` — and it owns the router, the middleware chain, and the template engine. All route registration decorators (`@app.get`, `@app.post`, etc.) are convenience wrappers that delegate to the internal `Router`.
+
+## Instantiating WSGIApplication
+
+```python
+from wsgi.application import WSGIApplication
+from wsgi.application.middleware import timing_middleware
+
+app = WSGIApplication(
+    middleware=[
+        timing_middleware,
+    ]
+)
+```
+
+The constructor accepts two optional parameters.
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `middleware` | `list[callable]` | `None` | A list of middleware callables applied to every matched route handler. |
+| `template_engine` | `object` | `Template` | The template class used by `app.template_engine(name).render(...)`. Defaults to the built-in `Template`. |
+
+## WSGIApplication as a WSGI callable
+
+The WSGI spec requires an application to be callable with signature `(environ, start_response)`. `WSGIApplication.__call__` satisfies this contract:
+
+```python
+def __call__(self, environ, start_response):
+    route_handler = self.router.get_route_handler(
+        environ["PATH_INFO"], environ["REQUEST_METHOD"]
+    )
+    if route_handler is None:
+        response = NotFoundResponse()
+    else:
+        route_handler = self.apply_middleware(route_handler)
+        request = Request.from_environ(environ)
+        response = route_handler(request=request)
+        if isinstance(response, dict):
+            response = JSONResponse(body=response)
+        elif not isinstance(response, BaseResponse):
+            response = PlainTextResponse(body=response)
+    start_response(response.status, response.headers)
+    return [response.body]
+```
+
+## Full call lifecycle
+
+<Steps>
+  <Step title="Route lookup">
+    The router inspects `PATH_INFO` and `REQUEST_METHOD` from the WSGI `environ`. If no matching route is registered, a `404 NOT FOUND` response is returned immediately.
+  </Step>
+  <Step title="Middleware wrapping">
+    `apply_middleware()` wraps the matched handler with each middleware in the list, innermost first. The result is a single callable that runs the full middleware chain before and after the handler.
+  </Step>
+  <Step title="Request construction">
+    `Request.from_environ(environ)` extracts query parameters, the body, and HTTP headers into a typed `Request` dataclass that is passed to the handler.
+  </Step>
+  <Step title="Handler invocation">
+    The (now-wrapped) handler is called with `request=request`. It returns a `BaseResponse` subclass, a `dict`, or a plain string.
+  </Step>
+  <Step title="Response normalisation">
+    If the handler returned a `dict`, it is wrapped in `JSONResponse`. If it returned a plain string, it is wrapped in `PlainTextResponse`. A proper `BaseResponse` is passed through unchanged.
+  </Step>
+  <Step title="start_response and body">
+    `start_response` is called with the status code and headers, then the response body is returned as a single-item list of bytes — the format required by the WSGI spec.
+  </Step>
+</Steps>
+
+## Complete example from main.py
+
+```python
+from wsgi.server import WSGIServer
+from wsgi.application import WSGIApplication
+from wsgi.application.middleware import timing_middleware
+
+app = WSGIApplication(
+    middleware=[
+        timing_middleware,
+    ]
+)
+
+@app.get("/")
+def index(request):
+    routes = [route.path for route in app.router.routes]
+    return PlainTextResponse(
+        status="200 OK", body="\n".join(routes) if routes else "No routes found."
+    )
+
+if __name__ == "__main__":
+    server = WSGIServer("0.0.0.0", 8081, app)
+    server.server_forever()
+```
+
+<Note>
+  `WSGIApplication` stores the app directory via `sys.path[0]` at construction time. This path is used by the built-in `Template` engine to locate the `templates/` folder relative to the project root.
+</Note>
